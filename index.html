@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Webアクセス記録ビューア（ローカル完全版・拡張列対応）</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --panel: #ffffff;
+      --ink: #243042;
+      --muted: #64748b;
+      --line: #dbe4ef;
+      --accent: #dcebfa;
+      --accent-ink: #1e4e79;
+      --chip-bg: #eef4fa;
+      --chip-active: #2b6cb0;
+      --chip-active-ink: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Meiryo", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      padding: 20px;
+    }
+    .wrap { max-width: 1440px; margin: 0 auto; }
+    h1 { font-size: 1.25rem; margin: 0 0 12px; color: var(--accent-ink); }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .drop {
+      border: 2px dashed #9fb8d1;
+      background: #f8fbff;
+      border-radius: 8px;
+      padding: 18px;
+      text-align: center;
+      color: var(--muted);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .drop.dragover {
+      background: #e6f0fb;
+      border-color: #2b6cb0;
+      color: var(--accent-ink);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 12px;
+    }
+    input, select, button {
+      font: inherit;
+      padding: 7px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+    }
+    input[type="search"] { min-width: 220px; flex: 1 1 220px; }
+    button.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: #b7d2eb;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary:hover { background: #cfe3f8; }
+    button.sub {
+      background: #f8fafc;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 0.85rem;
+      padding: 5px 10px;
+    }
+    .service-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+    }
+    .service-label {
+      font-size: 0.85rem;
+      color: var(--muted);
+      font-weight: 600;
+      margin-right: 4px;
+    }
+    .chip {
+      border: 1px solid var(--line);
+      background: var(--chip-bg);
+      color: var(--accent-ink);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 0.84rem;
+      cursor: pointer;
+      user-select: none;
+    }
+    .chip.active {
+      background: var(--chip-active);
+      color: var(--chip-active-ink);
+      border-color: var(--chip-active);
+    }
+    .meta { font-size: 0.88rem; color: var(--muted); margin-top: 10px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+      background: var(--panel);
+    }
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: top;
+      word-break: break-all;
+    }
+    th {
+      background: #eef4fa;
+      color: var(--accent-ink);
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      white-space: nowrap;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      background: #eef4fa;
+      color: var(--accent-ink);
+      border: 1px solid #d2e2f2;
+      white-space: nowrap;
+    }
+    .table-wrap {
+      max-height: 560px;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    a { color: #1e4e79; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Webアクセス記録ビューア（完全ローカル・拡張列対応）</h1>
+
+    <div class="panel">
+      <div id="dropZone" class="drop">
+        JSON（Takeoutの <code>MyActivity.json</code> / <code>マイアクティビティ.json</code> / <code>BrowserHistory.json</code>）または CSV を<strong>複数</strong>ドラッグ＆ドロップ
+        <div style="margin-top:10px;">
+          <input id="fileInput" type="file" multiple accept=".json,.csv,application/json,text/csv" />
+        </div>
+      </div>
+
+      <div class="controls">
+        <input id="q" type="search" placeholder="タイトル・URL・ドメイン・サービス・補足・元ファイルで検索" />
+        <label>開始日 <input id="fromDate" type="date" /></label>
+        <label>終了日 <input id="toDate" type="date" /></label>
+        <select id="serviceSelect" title="サービス絞り込み">
+          <option value="">すべてのサービス</option>
+        </select>
+        <button id="exportBtn" class="primary" type="button">絞り込み結果をCSV出力</button>
+      </div>
+
+      <div id="serviceBar" class="service-bar" style="display:none;">
+        <span class="service-label">サービス別フィルタ:</span>
+        <div id="serviceChips" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+        <button id="clearFiltersBtn" class="sub" type="button">条件リセット</button>
+      </div>
+
+      <div id="status" class="meta">未読み込み（外部サーバーへは一切送信しません）</div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:155px;">datetime_jst</th>
+            <th style="width:125px;">header</th>
+            <th style="width:165px;">domain</th>
+            <th>title</th>
+            <th style="width:22%;">url</th>
+            <th style="width:150px;">subtitles</th>
+            <th style="width:130px;">products</th>
+            <th style="width:140px;">description</th>
+            <th style="width:150px;">source_file</th>
+            <th style="width:165px;">time_raw</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let allRows = [];
+    let activeService = "";
+
+    function toDateObj(raw) {
+      if (raw === undefined || raw === null || raw === "") return null;
+      let d;
+      if (typeof raw === "number") {
+        // Chrome WebKitマイクロ秒（1601-01-01基準）かUnixミリ秒を判定
+        if (raw > 1e15) {
+          d = new Date(raw / 1000 - 11644473600000);
+        } else {
+          d = new Date(raw);
+        }
+      } else {
+        d = new Date(raw);
+      }
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+
+    function fmtJst(d) {
+      if (!d) return "";
+      return new Intl.DateTimeFormat("ja-JP", {
+        timeZone: "Asia/Tokyo",
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
+        hour12: false
+      }).format(d).replace(/\//g, "-");
+    }
+
+    function getDomain(url) {
+      try { return new URL(url).hostname; } catch { return ""; }
+    }
+
+    function normalizeHeader(item, isBrowserHistoryObj) {
+      if (item.header && String(item.header).trim()) {
+        return String(item.header).trim();
+      }
+      if (Array.isArray(item.products) && item.products.length > 0) {
+        return String(item.products[0]).trim();
+      }
+      if (isBrowserHistoryObj) {
+        return "Chrome";
+      }
+      return "その他";
+    }
+
+    function extractSubtitles(item) {
+      if (!Array.isArray(item.subtitles) || item.subtitles.length === 0) return "";
+      return item.subtitles
+        .map(s => (typeof s === "string" ? s : (s?.name || s?.url || "")))
+        .map(s => String(s).trim())
+        .filter(Boolean)
+        .join(" / ");
+    }
+
+    function extractProducts(item) {
+      if (!Array.isArray(item.products) || item.products.length === 0) return "";
+      return item.products.map(p => String(p).trim()).filter(Boolean).join(" / ");
+    }
+
+    function parseJson(text, sourceFile) {
+      const data = JSON.parse(text);
+      const isBrowserHistoryObj = !Array.isArray(data) && Array.isArray(data["Browser History"]);
+      const list = Array.isArray(data) ? data : (data["Browser History"] || []);
+      const rows = [];
+      for (const item of list) {
+        const url = item.url || item.titleUrl || "";
+        const title = item.title || item.name || "";
+        const rawTime = item.time_usec ?? item.time ?? "";
+        const d = toDateObj(rawTime);
+        rows.push({
+          date: d,
+          timeStr: fmtJst(d),
+          header: normalizeHeader(item, isBrowserHistoryObj),
+          domain: getDomain(url),
+          title,
+          url,
+          subtitles: extractSubtitles(item),
+          products: extractProducts(item),
+          description: item.description ? String(item.description).trim() : "",
+          sourceFile,
+          timeRaw: rawTime === "" ? "" : String(rawTime)
+        });
+      }
+      return rows;
+    }
+
+    function parseCsvLine(line) {
+      const out = [];
+      let cur = "", inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+          else inQ = !inQ;
+        } else if (ch === "," && !inQ) {
+          out.push(cur); cur = "";
+        } else cur += ch;
+      }
+      out.push(cur);
+      return out;
+    }
+
+    function parseCsv(text, sourceFile) {
+      const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
+      if (lines.length < 2) return [];
+      const headers = parseCsvLine(lines[0]).map(h => h.trim().toLowerCase());
+      const idx = names => headers.findIndex(h => names.includes(h));
+      const idxTime = idx(["time", "datetime", "datetime_jst", "visit_time", "日時"]);
+      const idxHeader = idx(["header", "service", "サービス"]);
+      const idxUrl = idx(["url", "link"]);
+      const idxTitle = idx(["title", "タイトル"]);
+      const idxSubtitles = idx(["subtitles", "subtitle", "補足"]);
+      const idxProducts = idx(["products", "product"]);
+      const idxDesc = idx(["description", "説明"]);
+      const idxSrc = idx(["source_file", "sourcefile", "file"]);
+      const idxTimeRaw = idx(["time_raw", "timeraw"]);
+
+      const rows = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cols = parseCsvLine(lines[i]);
+        const url = idxUrl >= 0 ? (cols[idxUrl] || "") : "";
+        const title = idxTitle >= 0 ? (cols[idxTitle] || "") : "";
+        const header = idxHeader >= 0 ? (cols[idxHeader] || "その他") : "CSV";
+        const rawTime = idxTime >= 0 ? (cols[idxTime] || "") : "";
+        const d = toDateObj(rawTime);
+        rows.push({
+          date: d,
+          timeStr: fmtJst(d) || rawTime,
+          header,
+          domain: getDomain(url),
+          title,
+          url,
+          subtitles: idxSubtitles >= 0 ? (cols[idxSubtitles] || "") : "",
+          products: idxProducts >= 0 ? (cols[idxProducts] || "") : "",
+          description: idxDesc >= 0 ? (cols[idxDesc] || "") : "",
+          sourceFile: idxSrc >= 0 ? (cols[idxSrc] || sourceFile) : sourceFile,
+          timeRaw: idxTimeRaw >= 0 ? (cols[idxTimeRaw] || rawTime) : rawTime
+        });
+      }
+      return rows;
+    }
+
+    function buildServiceFilters() {
+      const counts = new Map();
+      for (const r of allRows) {
+        counts.set(r.header, (counts.get(r.header) || 0) + 1);
+      }
+      const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+
+      const select = document.getElementById("serviceSelect");
+      select.innerHTML = `<option value="">すべてのサービス（${allRows.length.toLocaleString()}件）</option>` +
+        sorted.map(([name, cnt]) =>
+          `<option value="${escapeHtml(name)}">${escapeHtml(name)}（${cnt.toLocaleString()}件）</option>`
+        ).join("");
+      select.value = activeService;
+
+      const chips = document.getElementById("serviceChips");
+      const bar = document.getElementById("serviceBar");
+      if (sorted.length === 0) {
+        bar.style.display = "none";
+        return;
+      }
+      bar.style.display = "flex";
+      const chipHtml = [
+        `<button type="button" class="chip ${activeService === "" ? "active" : ""}" data-service="">すべて (${allRows.length.toLocaleString()})</button>`,
+        ...sorted.slice(0, 12).map(([name, cnt]) =>
+          `<button type="button" class="chip ${activeService === name ? "active" : ""}" data-service="${escapeHtml(name)}">${escapeHtml(name)} (${cnt.toLocaleString()})</button>`
+        )
+      ];
+      chips.innerHTML = chipHtml.join("");
+      chips.querySelectorAll(".chip").forEach(btn => {
+        btn.addEventListener("click", () => {
+          activeService = btn.dataset.service || "";
+          document.getElementById("serviceSelect").value = activeService;
+          updateChipActive();
+          render();
+        });
+      });
+    }
+
+    function updateChipActive() {
+      document.querySelectorAll("#serviceChips .chip").forEach(btn => {
+        btn.classList.toggle("active", (btn.dataset.service || "") === activeService);
+      });
+    }
+
+    function filteredRows() {
+      const q = document.getElementById("q").value.trim().toLowerCase();
+      const from = document.getElementById("fromDate").value;
+      const to = document.getElementById("toDate").value;
+      return allRows.filter(r => {
+        if (activeService && r.header !== activeService) return false;
+        if (q) {
+          const hay = `${r.timeStr} ${r.header} ${r.domain} ${r.title} ${r.url} ${r.subtitles} ${r.products} ${r.description} ${r.sourceFile}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        if (from && r.date) {
+          const ymd = fmtJst(r.date).slice(0, 10);
+          if (ymd < from) return false;
+        }
+        if (to && r.date) {
+          const ymd = fmtJst(r.date).slice(0, 10);
+          if (ymd > to) return false;
+        }
+        return true;
+      });
+    }
+
+    function render(extraMsg = "") {
+      const rows = filteredRows();
+      const tbody = document.getElementById("tbody");
+      const cap = rows.slice(0, 2000);
+      tbody.innerHTML = cap.map(r => {
+        const urlHtml = r.url
+          ? `<a href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(r.url)}</a>`
+          : "";
+        return `
+          <tr>
+            <td>${escapeHtml(r.timeStr)}</td>
+            <td><span class="badge">${escapeHtml(r.header)}</span></td>
+            <td>${escapeHtml(r.domain)}</td>
+            <td>${escapeHtml(r.title)}</td>
+            <td>${urlHtml}</td>
+            <td>${escapeHtml(r.subtitles)}</td>
+            <td>${escapeHtml(r.products)}</td>
+            <td>${escapeHtml(r.description)}</td>
+            <td>${escapeHtml(r.sourceFile)}</td>
+            <td>${escapeHtml(r.timeRaw)}</td>
+          </tr>
+        `;
+      }).join("");
+      const svcText = activeService ? ` / サービス: ${activeService}` : "";
+      document.getElementById("status").textContent =
+        `全 ${allRows.length.toLocaleString()} 件 / 絞り込み ${rows.length.toLocaleString()} 件${svcText}（表示上限 2,000 件・CSVは全絞り込み件数を出力）${extraMsg}`;
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, m => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    async function loadFiles(fileList) {
+      const files = Array.from(fileList || []);
+      if (files.length === 0) return;
+
+      const merged = [];
+      const errors = [];
+      let loadedCount = 0;
+
+      for (const file of files) {
+        try {
+          const text = await file.text();
+          const rows = file.name.toLowerCase().endsWith(".csv")
+            ? parseCsv(text, file.name)
+            : parseJson(text, file.name);
+          merged.push(...rows);
+          loadedCount++;
+        } catch (err) {
+          errors.push(`${file.name}: ${err.message}`);
+        }
+      }
+
+      allRows = merged;
+      allRows.sort((a, b) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0));
+      activeService = "";
+      buildServiceFilters();
+
+      const errMsg = errors.length > 0 ? ` / 読込失敗 ${errors.length} 件（${errors.join(" / ")}）` : "";
+      render(` / 読込ファイル ${loadedCount}/${files.length} 件${errMsg}`);
+    }
+
+    const drop = document.getElementById("dropZone");
+    drop.addEventListener("dragover", e => {
+      e.preventDefault();
+      drop.classList.add("dragover");
+    });
+    drop.addEventListener("dragleave", () => drop.classList.remove("dragover"));
+    drop.addEventListener("drop", e => {
+      e.preventDefault();
+      drop.classList.remove("dragover");
+      loadFiles(e.dataTransfer.files);
+    });
+
+    document.getElementById("fileInput").addEventListener("change", e => loadFiles(e.target.files));
+    document.getElementById("serviceSelect").addEventListener("change", e => {
+      activeService = e.target.value;
+      updateChipActive();
+      render();
+    });
+    document.getElementById("clearFiltersBtn").addEventListener("click", () => {
+      document.getElementById("q").value = "";
+      document.getElementById("fromDate").value = "";
+      document.getElementById("toDate").value = "";
+      activeService = "";
+      document.getElementById("serviceSelect").value = "";
+      updateChipActive();
+      render();
+    });
+    ["q", "fromDate", "toDate"].forEach(id => document.getElementById(id).addEventListener("input", render));
+
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const rows = filteredRows();
+      const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const headers = [
+        "datetime_jst", "header", "domain", "title", "url",
+        "subtitles", "products", "description", "source_file", "time_raw"
+      ];
+      const lines = [
+        headers.map(esc).join(","),
+        ...rows.map(r => [
+          r.timeStr, r.header, r.domain, r.title, r.url,
+          r.subtitles, r.products, r.description, r.sourceFile, r.timeRaw
+        ].map(esc).join(","))
+      ];
+      const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      const suffix = activeService ? `_${activeService}` : "";
+      a.download = `web_access${suffix}_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  </script>
+</body>
+</html>
